@@ -24,6 +24,8 @@ func TestRewriteMultipartModel(t *testing.T) {
 		require.NotEmpty(t, newBody)
 		require.Contains(t, newCT, "multipart/form-data")
 
+		require.Equal(t, contentType, newCT)
+
 		fields := parseMultipartFields(t, newBody, newCT)
 		require.Equal(t, "whisper-large-v3", fields["model"])
 		require.Equal(t, "audio-data", fields["file"])
