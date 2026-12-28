@@ -3,7 +3,7 @@
     "version": "v1.2",
     "title": "Agent Router v1.2.x",
     "subtitle": "First release as Agent Router: MCP security hardening, bare MCP tool names, caller-supplied MCP credentials, AWS OpenAI-compatible and TypeSafe backends, and Envoy Gateway v1.9.",
-    "badge": "Latest",
+    "badge": "Stable",
     "badgeType": "milestone"
   },
   "releases": [
@@ -308,7 +308,7 @@
           "type": "patch"
         }
       ],
-      "overview": "Agent Router v1.2.1 is a security and stability patch for the v1.2 series. It tightens MCP session handling and makes the external processor tolerate malformed upstream responses. It also keeps MCP session encryption seeds out of Pod specs and logs, and moves to Go 1.27.3 for standard library CVE fixes. Upgrading rolls Gateway pods that serve MCPRoutes once. An MCP session ID now works only on the MCPRoute that created it. Envoy Gateway stays at v1.9.2, with Envoy Proxy v1.39.6 and Gateway API v1.6.1.",
+      "overview": "Agent Router v1.2.1 is a security and stability patch for the v1.2 series. It tightens MCP session handling and makes the external processor tolerate malformed upstream responses. It also keeps MCP session encryption seeds out of Pod specs and logs, and moves to Go 1.27.3 for standard library CVE fixes. Upgrading rolls Gateway pods that serve MCPRoutes once. An MCP session ID now works only on the MCPRoute that created it. Envoy Gateway stays at v1.9.2, with Envoy Proxy v1.39.1 and Gateway API v1.6.1.",
       "features": [],
       "apiChanges": [],
       "deprecations": [],
@@ -355,6 +355,7 @@
     }
   ],
   "navigation": {
-    "previous": { "version": "v1.1.x Series", "path": "/release-notes/v1.1" }
+    "previous": { "version": "v1.1.x Series", "path": "/release-notes/v1.1" },
+    "next": { "version": "v1.3.x Series", "path": "/release-notes/v1.3" }
   }
 }
