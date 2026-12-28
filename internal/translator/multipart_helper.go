@@ -15,7 +15,8 @@ import (
 
 // rewriteMultipartModel re-encodes a multipart/form-data body, replacing only the "model" field value
 // with newModel. All other parts (including the file upload) are copied verbatim.
-// Returns the new body bytes and the new Content-Type header value (with updated boundary).
+// The boundary stays the client's, so the rewritten body is valid under the original Content-Type too, which the
+// header mutator restores on a retry. Returns the new body bytes and the Content-Type header value.
 func rewriteMultipartModel(original []byte, contentType string, newModel string) ([]byte, string, error) {
 	boundary, err := parseMultipartBoundary(contentType)
 	if err != nil {
@@ -26,6 +27,9 @@ func rewriteMultipartModel(original []byte, contentType string, newModel string)
 
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
+	if err := writer.SetBoundary(boundary); err != nil {
+		return nil, "", fmt.Errorf("failed to keep multipart boundary: %w", err)
+	}
 
 	for {
 		part, err := reader.NextPart()

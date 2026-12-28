@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
+	"mime"
 	"mime/multipart"
 	"testing"
 	"unsafe"
@@ -2313,6 +2315,52 @@ func Test_transcriptionProcessorRouterFilter_ProcessRequestBody_MultipartDispatc
 	require.GreaterOrEqual(t, len(setHeaders), 1)
 	require.Equal(t, internalapi.ModelNameHeaderKeyDefault, setHeaders[0].Header.Key)
 	require.Equal(t, "whisper-1", string(setHeaders[0].Header.RawValue))
+}
+
+// The body of every attempt has to parse with the content-type that attempt sends: on a retry the original
+// headers are restored after the translation, so the rewritten form has to stay valid under the original one.
+func Test_transcriptionProcessorUpstreamFilter_MultipartModelOverrideOnRetry(t *testing.T) {
+	body, ct := buildTestMultipartBody(t, map[string]string{"model": "whisper-1"}, "test.mp3", []byte("fake-audio-data"))
+	r := &transcriptionProcessorRouterFilter{
+		config:         &filterapi.RuntimeConfig{},
+		requestHeaders: map[string]string{":path": "/v1/audio/transcriptions", "content-type": ct},
+		logger:         slog.Default(),
+		tracer:         tracingapi.NoopTracer[openai.TranscriptionRequest, openai.TranscriptionResponse, openai.TranscriptionStreamEvent]{},
+	}
+	_, err := r.ProcessRequestBody(t.Context(), &extprocv3.HttpBody{Body: body})
+	require.NoError(t, err)
+
+	// Envoy hands the headers as the previous attempt left them to the next one.
+	sent := maps.Clone(r.requestHeaders)
+	for _, model := range []string{"local-model", "vendor/model"} {
+		p := &transcriptionProcessorUpstreamFilter{
+			requestHeaders: maps.Clone(sent),
+			metrics:        &mockMetrics{},
+			logger:         slog.Default(),
+		}
+		require.NoError(t, p.SetBackend(t.Context(), &filterapi.RuntimeBackend{
+			Backend: &filterapi.Backend{
+				Name:              model,
+				ModelNameOverride: model,
+				Schema:            filterapi.VersionedAPISchema{Name: filterapi.APISchemaOpenAI},
+			},
+		}, "", r))
+		resp, err := p.ProcessRequestHeaders(t.Context(), nil)
+		require.NoError(t, err)
+
+		common := resp.Response.(*extprocv3.ProcessingResponse_RequestHeaders).RequestHeaders.Response
+		for _, h := range common.HeaderMutation.SetHeaders {
+			sent[h.Header.Key] = string(h.Header.RawValue)
+		}
+
+		_, params, err := mime.ParseMediaType(sent["content-type"])
+		require.NoError(t, err)
+		form, err := multipart.NewReader(bytes.NewReader(common.BodyMutation.GetBody()), params["boundary"]).ReadForm(1 << 20)
+		require.NoError(t, err, "attempt for %s", model)
+		require.Equal(t, []string{model}, form.Value["model"])
+		require.Len(t, form.File["file"], 1)
+	}
+	require.Equal(t, 2, r.upstreamFilterCount)
 }
 
 func Test_transcriptionProcessorUpstreamFilter_SetBackend_ContentTypeSetter(t *testing.T) {
