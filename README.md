@@ -1,4 +1,4 @@
-> **The branch `qlab` of this fork** is the release v1.3.0 with one change: the external processor serves `/v1/images/edits`, the branch `image-edits`. A home lab builds its image of the external processor from it. Everything else is the work of [theagentrouter/agent-router](https://github.com/theagentrouter/agent-router).
+> **The branch `qlab` of this fork** is the release v1.3.0 with two changes: the external processor serves `/v1/images/edits`, the branch `image-edits`, and a multipart request whose model is overridden stays valid when it is retried on another backend, the branch `multipart-retry`. A home lab builds its image of the external processor from it. Everything else is the work of [theagentrouter/agent-router](https://github.com/theagentrouter/agent-router).
 
 <p align="center">
   <a href="https://theagentrouter.ai">
