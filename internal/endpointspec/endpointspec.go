@@ -105,6 +105,8 @@ type (
 	EmbeddingsEndpointSpec struct{}
 	// ImageGenerationEndpointSpec implements EndpointSpec for /v1/images/generations.
 	ImageGenerationEndpointSpec struct{}
+	// ImageEditEndpointSpec implements EndpointSpec for /v1/images/edits.
+	ImageEditEndpointSpec struct{}
 	// ResponsesEndpointSpec implements EndpointSpec for /v1/responses.
 	ResponsesEndpointSpec struct{}
 	// MessagesEndpointSpec implements EndpointSpec for /v1/messages.
@@ -367,6 +369,105 @@ func (ImageGenerationEndpointSpec) GetTranslator(schema filterapi.VersionedAPISc
 // RedactSensitiveInfoFromRequest implements [EndpointSpec.RedactSensitiveInfoFromRequest].
 func (ImageGenerationEndpointSpec) RedactSensitiveInfoFromRequest(req *openai.ImageGenerationRequest) (redactedReq *openai.ImageGenerationRequest, err error) {
 	// The prompt is user-supplied text describing the desired image; redact it.
+	redacted := *req
+	redacted.Prompt = redaction.RedactString(req.Prompt)
+	return &redacted, nil
+}
+
+// ParseBody implements [Spec.ParseBody] for /v1/images/edits sent as JSON, the source images given by URL or file id.
+func (ImageEditEndpointSpec) ParseBody(
+	body []byte,
+	_ bool,
+) (internalapi.OriginalModel, *openai.ImageGenerationRequest, bool, []byte, error) {
+	var openAIReq openai.ImageGenerationRequest
+	if err := json.Unmarshal(body, &openAIReq); err != nil {
+		return "", nil, false, nil, fmt.Errorf("%w: failed to parse JSON for /v1/images/edits: %w", internalapi.ErrMalformedRequest, err)
+	}
+	return openAIReq.Model, &openAIReq, false, nil, nil
+}
+
+// ParseMultipartBody implements [Spec.ParseMultipartBody] for /v1/images/edits, the source images uploaded
+// as files under "image" or "image[]"; every other part, the mask among them, goes upstream as it came.
+func (ImageEditEndpointSpec) ParseMultipartBody(
+	body []byte, contentType string, _ bool,
+) (internalapi.OriginalModel, *openai.ImageGenerationRequest, bool, []byte, error) {
+	_, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return "", nil, false, nil, fmt.Errorf("%w: failed to parse multipart form data: %w", internalapi.ErrMalformedRequest, err)
+	}
+	boundary := params["boundary"]
+	if boundary == "" {
+		return "", nil, false, nil, fmt.Errorf("%w: failed to parse multipart form data: missing boundary", internalapi.ErrMalformedRequest)
+	}
+
+	reader := multipart.NewReader(bytes.NewReader(body), boundary)
+	var req openai.ImageGenerationRequest
+	var hasModel, hasImage bool
+
+	for {
+		part, err := reader.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", nil, false, nil, fmt.Errorf("%w: failed to parse multipart form data: %w", internalapi.ErrMalformedRequest, err)
+		}
+
+		name := part.FormName()
+		switch name {
+		case "image", "image[]":
+			hasImage = true
+			if _, err := io.Copy(io.Discard, part); err != nil {
+				return "", nil, false, nil, fmt.Errorf("%w: failed to read image field: %w", internalapi.ErrMalformedRequest, err)
+			}
+		case "model", "prompt", "size", "quality", "response_format", "n":
+			val, err := readFormField(part)
+			if err != nil {
+				return "", nil, false, nil, fmt.Errorf("%w: failed to read %s field: %w", internalapi.ErrMalformedRequest, name, err)
+			}
+			switch name {
+			case "model":
+				req.Model = val
+				hasModel = true
+			case "prompt":
+				req.Prompt = val
+			case "size":
+				req.Size = val
+			case "quality":
+				req.Quality = val
+			case "response_format":
+				req.ResponseFormat = val
+			case "n":
+				n, parseErr := strconv.Atoi(val)
+				if parseErr != nil {
+					return "", nil, false, nil, fmt.Errorf("%w: invalid n value %q: %w", internalapi.ErrMalformedRequest, val, parseErr)
+				}
+				req.N = n
+			}
+		}
+	}
+
+	if !hasModel {
+		return "", nil, false, nil, fmt.Errorf("%w: missing required field 'model'", internalapi.ErrMalformedRequest)
+	}
+	if !hasImage {
+		return "", nil, false, nil, fmt.Errorf("%w: missing required field 'image'", internalapi.ErrMalformedRequest)
+	}
+	return req.Model, &req, false, nil, nil
+}
+
+// GetTranslator implements [EndpointSpec.GetTranslator].
+func (ImageEditEndpointSpec) GetTranslator(schema filterapi.VersionedAPISchema, modelNameOverride string) (translator.OpenAIImageGenerationTranslator, error) {
+	switch schema.Name {
+	case filterapi.APISchemaOpenAI:
+		return translator.NewImageEditOpenAIToOpenAITranslator(schema.OpenAIPrefix(), modelNameOverride), nil
+	default:
+		return nil, fmt.Errorf("%w: unsupported API schema for image edit: backend=%s", internalapi.ErrInvalidRequestBody, schema)
+	}
+}
+
+// RedactSensitiveInfoFromRequest implements [EndpointSpec.RedactSensitiveInfoFromRequest].
+func (ImageEditEndpointSpec) RedactSensitiveInfoFromRequest(req *openai.ImageGenerationRequest) (redactedReq *openai.ImageGenerationRequest, err error) {
 	redacted := *req
 	redacted.Prompt = redaction.RedactString(req.Prompt)
 	return &redacted, nil
